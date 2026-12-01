@@ -8,6 +8,7 @@ import adapter.UsbcPowerRole
 import adapter.UsbcRpCurrent
 import adapter.UsbcSpecRevision
 import adapter.UsbcStatusResponse
+import adapter.UsbcTcpp03PowerMode
 import adapter.UsbcVbusLevel
 import androidx.annotation.StringRes
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +67,16 @@ private val UsbcVbusLevel.label: Int
   }
 
 @get:StringRes
+private val UsbcTcpp03PowerMode.label: Int
+  get() = when (this) {
+    UsbcTcpp03PowerMode.USBC_TCPP03_POWER_MODE_UNKNOWN -> R.string.value_unknown
+    UsbcTcpp03PowerMode.USBC_TCPP03_POWER_MODE_OFF -> R.string.tcpp03_power_mode_off
+    UsbcTcpp03PowerMode.USBC_TCPP03_POWER_MODE_HIBERNATE -> R.string.tcpp03_power_mode_hibernate
+    UsbcTcpp03PowerMode.USBC_TCPP03_POWER_MODE_LOW_POWER -> R.string.tcpp03_power_mode_low_power
+    UsbcTcpp03PowerMode.USBC_TCPP03_POWER_MODE_NORMAL -> R.string.tcpp03_power_mode_normal
+  }
+
+@get:StringRes
 private val FastRoleSwapCurrent.label: Int
   get() = when (this) {
     FastRoleSwapCurrent.NotSupported -> R.string.not_supported
@@ -97,6 +108,12 @@ private fun UsbcStatusResponse.port(port: PowerPort): UsbcPortStatus? = when (po
 private val UsbcPortStatus.attachedPort: UsbcPortStatus?
   get() = takeIf { it.attached }
 
+private val UsbcPortStatus.tcpp03KnownPort: UsbcPortStatus?
+  get() = takeIf {
+    it.tcpp03_power_mode != UsbcTcpp03PowerMode.USBC_TCPP03_POWER_MODE_UNKNOWN &&
+      it.tcpp03_power_mode != UsbcTcpp03PowerMode.USBC_TCPP03_POWER_MODE_OFF
+  }
+
 @Composable
 fun PowerTab(usbc: UsbcStatusResponse?, onPortClick: (PowerPort) -> Unit, modifier: Modifier = Modifier) {
   StatusColumn(modifier) {
@@ -125,13 +142,27 @@ fun PowerPortScreen(powerPort: PowerPort, usbc: UsbcStatusResponse?, onBack: () 
       InfoRow(stringResource(R.string.cc_pin), attachedPort?.let { stringResource(it.cc_pin.label) })
       InfoRow(stringResource(R.string.vbus), port?.let { stringResource(it.vbus_level.label) })
       InfoRow(stringResource(R.string.port_mode), port?.let { stringResource(it.mode.label) })
+    }
+    Section(stringResource(R.string.tcpp03)) {
+      val tcpp03Port = port?.tcpp03KnownPort
       InfoRow(
         stringResource(R.string.protection),
         port?.let { stringResource(if (it.tcpp03_faulted) R.string.protection_fault else R.string.ok) },
         if (port?.tcpp03_faulted == true) MaterialTheme.colorScheme.error else Color.Unspecified,
       )
+      InfoRow(stringResource(R.string.tcpp03_power_mode), port?.let { stringResource(it.tcpp03_power_mode.label) })
+      InfoRow(
+        stringResource(R.string.provider_switch),
+        tcpp03Port?.let {
+          stringResource(if (it.tcpp03_provider_switch_closed) R.string.switch_closed else R.string.switch_open)
+        },
+      )
+      InfoRow(
+        stringResource(R.string.vbus_discharge),
+        tcpp03Port?.let { stringResource(if (it.tcpp03_vbus_discharge_enabled) R.string.value_on else R.string.value_off) },
+      )
     }
-    Section(stringResource(R.string.partner)) {
+    Section(stringResource(R.string.partner_capabilities)) {
       InfoRow(
         stringResource(R.string.fast_role_swap),
         attachedPort?.let { fastRoleSwapCurrent(it.partner_sink_capabilities) }?.let { stringResource(it.label) },
@@ -164,17 +195,17 @@ private fun CapabilitiesSection(title: String, powerDataObjects: List<Int>?) {
 @Composable
 private fun partnerDescription(port: UsbcPortStatus): String = when {
   !port.attached -> stringResource(R.string.partner_not_attached)
-  port.partner_not_pd -> stringResource(R.string.partner_type_c)
+  port.partner_not_pd -> stringResource(R.string.partner_not_pd)
   port.spec_revision == UsbcSpecRevision.USBC_SPEC_REVISION_2 -> stringResource(R.string.partner_pd_2)
   port.spec_revision == UsbcSpecRevision.USBC_SPEC_REVISION_3 -> stringResource(R.string.partner_pd_3)
-  else -> stringResource(R.string.partner_pd)
+  else -> stringResource(R.string.partner_type_c)
 }
 
 @Composable
 private fun contractDescription(port: UsbcPortStatus): String? = when {
   !port.attached -> null
   port.contract_pdo != 0 -> describeContract(port.contract_pdo, port.contract_rdo)
-  port.partner_not_pd && port.power_role == UsbcPowerRole.USBC_POWER_ROLE_SINK ->
-    stringResource(R.string.contract_type_c, stringResource(port.partner_rp_current.label))
-  else -> null
+  port.vbus_level == UsbcVbusLevel.USBC_VBUS_LEVEL_SAFE_0V ||
+    port.vbus_level == UsbcVbusLevel.USBC_VBUS_LEVEL_BELOW_SINK_DISCONNECT -> stringResource(R.string.contract_no_power)
+  else -> stringResource(R.string.contract_type_c, stringResource(port.rp_current.label))
 }
